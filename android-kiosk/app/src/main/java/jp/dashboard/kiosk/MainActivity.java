@@ -2,6 +2,7 @@ package jp.dashboard.kiosk;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -34,7 +35,12 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowUniversalAccessFromFileURLs(true); // file:// から天気APIを呼ぶため
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        // setMixedContentMode は API 21 (Android 5.0) 以降にしか無い。
+        // SO-03E (Android 4.1.2 / API 16) で呼ぶと NoSuchMethodError で即クラッシュするので、
+        // 新しい端末でだけ呼ぶ。古い WebView はもともと mixed content を許可している。
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
         web.setWebViewClient(new WebViewClient());
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
