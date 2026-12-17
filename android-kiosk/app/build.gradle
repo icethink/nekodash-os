@@ -4,7 +4,7 @@ android {
     compileSdk 34
     defaultConfig {
         applicationId 'jp.dashboard.kiosk'
-        minSdk 21          // Xperia Tablet Z は Android 5.1 (API 22)
+        minSdk 16          // SO-03E は Android 4.1.2 (API 16)
         targetSdk 22       // 古い端末向け：実行時パーミッション等の新挙動を避ける
         versionCode 1
         versionName '1.0'
