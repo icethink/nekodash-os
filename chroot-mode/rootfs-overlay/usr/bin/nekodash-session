@@ -1,0 +1,42 @@
+#!/bin/sh
+# chroot の中で動く：タッチ設定を作って Xorg + Firefox キオスクを起動する
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=ja_JP.UTF-8 TZ=Asia/Tokyo
+LOG=/var/log/nekodash.log
+mkdir -p /tmp /run /var/log /var/lib/dashboard-firefox
+exec >>"$LOG" 2>&1
+echo "=== nekodash start $(date)"
+
+# /proc/bus/input/devices からタッチパネル（Sony は clearpad）を探して Xorg の設定を作る
+touch_ev=""
+name=""
+while read -r line; do
+	case "$line" in
+	N:\ Name=*) name="${line#*Name=\"}"; name="${name%\"}" ;;
+	H:\ Handlers=*)
+		ev=$(echo "$line" | grep -o 'event[0-9]*')
+		case "$name" in
+		*clearpad*|*touch*|*Touch*) [ -z "$touch_ev" ] && touch_ev="$ev" ;;
+		esac ;;
+	esac
+done < /proc/bus/input/devices
+echo "touch: ${touch_ev:-none} "
+if [ -n "$touch_ev" ]; then
+cat > /etc/X11/xorg.conf.d/20-touch.conf <<EOT
+Section "InputDevice"
+	Identifier "touch"
+	Driver "evdev"
+	Option "Device" "/dev/input/$touch_ev"
+	Option "Floating" "false"
+EndSection
+Section "ServerLayout"
+	Identifier "layout"
+	Screen "Default Screen Section"
+	InputDevice "touch" "CorePointer"
+EndSection
+EOT
+fi
+
+# 画面を定期的に更新する（MSM の古いフレームバッファは更新しないと表示が変わらない）
+/usr/bin/msm-fb-refresher --loop &
+
+exec xinit /usr/bin/nekodash-browser -- :0 -nocursor -nolisten tcp -keeptty

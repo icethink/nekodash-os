@@ -1,0 +1,14 @@
+#!/bin/sh
+# X の中：画面を消さない設定にして、Firefox ESR をキオスクで開く（落ちたら再起動）
+xset s off; xset -dpms; xset s noblank
+unclutter-xfixes --hide-on-touch >/dev/null 2>&1 &
+URL="file:///usr/share/dashboard/index.html"
+[ -f /etc/nekodash.conf ] && . /etc/nekodash.conf
+P=/var/lib/dashboard-firefox
+export MOZ_USE_XINPUT2=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+while true; do
+	cp /usr/share/dashboard/user.js "$P"/user.js
+	rm -f "$P"/lock "$P"/.parentlock
+	firefox-esr --kiosk --no-remote --profile "$P" "${DASHBOARD_URL:-$URL}"
+	sleep 3
+done

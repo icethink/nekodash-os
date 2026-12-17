@@ -10,7 +10,7 @@
 
 > ⚠️ **docomo 版 SO-03E はブートローダーのアンロックが禁止されている個体が多い。**
 > 先に `*#*#7378423#*#*` →「サービス情報」→「設定」で **Bootloader unlock allowed: Yes** を確認すること。
-> No の場合、この OS は起動できない（代わりに `android-kiosk/` の Android アプリ案を使う）。
+> No の場合、この OS は起動できない → **`chroot-mode/`**（root 化して Android の上で Alpine Linux を動かす方式）を使う。
 
 ## 中身
 
@@ -21,6 +21,7 @@
 | `pmaports/device/testing/device-sony-pollux*/` | 機種パッケージ（起動イメージのアドレス、カーネル引数など） |
 | `pmaports/device/testing/firmware-sony-fusion3/` | Wi‑Fi ファームウェア（pmaports の archived から復活） |
 | `pmaports/main/dashboard-kiosk/` | 起動すると Xorg(fbdev) ＋ Firefox ESR のキオスクでダッシュボードを開くパッケージ |
+| `chroot-mode/` | アンロック不可の端末向け：root 化した Android の画面を止めて Alpine Linux からダッシュボードを出す方式 |
 | `android-kiosk/` | 予備案：Android のまま使う「ダッシュボード専用ホームアプリ」のソース |
 
 ## 仕組み
