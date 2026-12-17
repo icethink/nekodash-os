@@ -5,7 +5,7 @@ docomo 版 **SO-03E** のように「Bootloader unlock allowed: No」の端末�
 その上で Alpine Linux（chroot）から Xorg + Firefox ESR でダッシュボードを全画面表示する**。
 
 ```
-電源ON → Android 起動 → install-recovery.sh → boot-hook.sh（起動完了＋20秒待つ）
+電源ON → Android 起動 → init.qcom.post_boot.sh → boot-hook.sh（起動完了＋20秒待つ）
       → start.sh: `stop` で Android の画面(zygote/SurfaceFlinger)を停止
       → chroot /data/nekodash/rootfs → Xorg(fbdev: /dev/graphics/fb0) → Firefox ESR --kiosk
 ```

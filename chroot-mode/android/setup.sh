@@ -14,15 +14,21 @@ if [ ! -d $N/rootfs/usr ]; then
 fi
 echo "展開完了"
 
-# 自動起動：/system/etc/install-recovery.sh から boot-hook を呼ぶ
+# 自動起動：Android の起動完了時に root で動く /system/etc/init.qcom.post_boot.sh に1行足す
+# （Sony の SO-03E には install-recovery.sh が無いため）
 if [ "$1" = "autostart" ]; then
-	mount -o remount,rw /system
-	f=/system/etc/install-recovery.sh
-	if [ -f $f ] && ! $BB grep -q nekodash $f; then $BB cp $f $f.nekodash-orig; fi
-	[ -f $f ] || echo '#!/system/bin/sh' > $f
-	$BB grep -q nekodash $f || echo '/system/bin/sh /data/nekodash/boot-hook.sh &' >> $f
-	chmod 755 $f
-	mount -o remount,ro /system
-	echo "自動起動を設定した"
+	f=/system/etc/init.qcom.post_boot.sh
+	if [ ! -f $f ]; then
+		echo "$f が無いので自動起動は設定しない（手動で start.sh を実行）"
+	elif $BB grep -q nekodash $f; then
+		echo "自動起動は設定済み"
+	else
+		$BB mount -o remount,rw /system
+		$BB cp -p $f $f.nekodash-orig
+		# 最後に exit がある場合でも動くよう、2行目に差し込む
+		$BB sed -i '1a /data/nekodash/busybox setsid /system/bin/sh /data/nekodash/boot-hook.sh </dev/null >/dev/null 2>&1 \& # nekodash' $f
+		$BB mount -o remount,ro /system
+		echo "自動起動を設定した（元のファイルは $f.nekodash-orig）"
+	fi
 fi
 $BB rm -rf $T
