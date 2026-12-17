@@ -1,0 +1,37 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Based on the archived sony-yuga-downstream port (same fusion3 / APQ8064 platform)
+maintainer=""
+pkgname=device-sony-pollux_windy
+pkgdesc="Sony Xperia Tablet Z (Wi-Fi)"
+pkgver=1
+pkgrel=1
+url="https://postmarketos.org"
+license="MIT"
+arch="armv7"
+options="!check !archcheck"
+depends="
+	firmware-sony-fusion3
+	linux-sony-pollux_windy
+	mkbootimg
+	msm-fb-refresher
+	postmarketos-base
+	postmarketos-base-downstream-disable-udev-v4l
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="
+7ee8ed9bc5e4ffe5db98b55b9c14e04bf7999022274afb2bb2ee91a711d8e685d835fb710f0ee9ea043d6838ab529f9770478c868a84d5c84749c1d19d37f912  deviceinfo
+c1e82947ad9389544411bab555a70e5ee16ff2fff908297f60cbff3ccc0f262d18191e6aece8c75eb52415056a58fcc355a17a8690dc2410eb79e28b0d73a321  kernel-cmdline.conf
+"

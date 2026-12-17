@@ -1,0 +1,2 @@
+# 表示するページ。Web 上のダッシュボードに変える場合はここに URL を書く
+#DASHBOARD_URL="https://example.com/dashboard"

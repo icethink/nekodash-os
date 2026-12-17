@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Dashboard</title>
+<!--
+  古いタブレット向けダッシュボード
+  - 外部ライブラリなし / ES5 のみ（Android 4.x・iOS 9 世代のブラウザでも動くように）
+  - 天気は Open-Meteo（APIキー不要）。オフラインでも時計とカレンダーは動く
+  - 設定は下の CONFIG を書き換えるだけ
+-->
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #10141a; color: #e8ecf1;
+    font-family: "Hiragino Sans", "Noto Sans CJK JP", "Droid Sans Fallback", sans-serif;
+    -webkit-user-select: none; user-select: none; overflow: hidden; }
+  .wrap { display: -webkit-box; display: -webkit-flex; display: flex;
+    -webkit-flex-wrap: wrap; flex-wrap: wrap; height: 100%; box-sizing: border-box; padding: 2vmin; }
+  .card { background: #1b2230; border-radius: 2vmin; margin: 1vmin; padding: 3vmin; box-sizing: border-box;
+    -webkit-box-flex: 1; -webkit-flex: 1 1 40%; flex: 1 1 40%; min-width: 280px; }
+  .clock-card { -webkit-flex-basis: 100%; flex-basis: 100%; text-align: center; padding: 2vmin; }
+  #time { font-size: 18vmin; font-weight: 200; letter-spacing: 0.02em; line-height: 1.1; }
+  #sec { font-size: 6vmin; color: #7d8aa0; }
+  #date { font-size: 4.5vmin; color: #aab6c8; }
+  h2 { margin: 0 0 2vmin; font-size: 3vmin; font-weight: normal; color: #7d8aa0; letter-spacing: 0.1em; }
+  #wnow { font-size: 9vmin; font-weight: 200; }
+  #wdesc { font-size: 3.5vmin; color: #aab6c8; margin-bottom: 2vmin; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .days td { text-align: center; font-size: 2.8vmin; padding: 0.8vmin 0; }
+  .days .icon { font-size: 4.5vmin; }
+  .hi { color: #ff9a7a; } .lo { color: #7ab8ff; }
+  .cal th { font-size: 2.6vmin; color: #7d8aa0; font-weight: normal; padding-bottom: 1vmin; }
+  .cal td { text-align: center; font-size: 3vmin; padding: 0.7vmin 0; }
+  .cal .sun { color: #ff8080; } .cal .sat { color: #80b0ff; }
+  .cal .today span { background: #e8ecf1; color: #10141a; border-radius: 50%;
+    display: inline-block; width: 1.8em; line-height: 1.8em; }
+  .cal .other { color: #3a4458; }
+  .muted { color: #5c6880; font-size: 2.4vmin; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card clock-card">
+    <div><span id="time">--:--</span><span id="sec"></span></div>
+    <div id="date"></div>
+  </div>
+  <div class="card">
+    <h2 id="wtitle">天気</h2>
+    <div id="wnow">--</div>
+    <div id="wdesc">読み込み中…</div>
+    <table class="days"><tbody id="wdays"></tbody></table>
+    <div class="muted" id="wupdated"></div>
+  </div>
+  <div class="card">
+    <h2 id="caltitle">カレンダー</h2>
+    <table class="cal">
+      <thead><tr><th class="sun">日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th class="sat">土</th></tr></thead>
+      <tbody id="calbody"></tbody>
+    </table>
+  </div>
+</div>
+<script>
+var CONFIG = {
+  placeName: "東京",
+  latitude: 35.6895,
+  longitude: 139.6917,
+  weatherRefreshMinutes: 30,
+  // 夜間に画面を暗くする（0〜23時）。不要なら dimFrom: -1
+  dimFrom: 23,
+  dimTo: 6
+};
+
+var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function $(id) { return document.getElementById(id); }
+
+// ---- 時計 ----
+function tick() {
+  var d = new Date();
+  $("time").innerHTML = d.getHours() + ":" + pad(d.getMinutes());
+  $("sec").innerHTML = ":" + pad(d.getSeconds());
+  $("date").innerHTML = d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日（" + WEEK[d.getDay()] + "）";
+  var h = d.getHours();
+  var dim = CONFIG.dimFrom >= 0 && (CONFIG.dimFrom > CONFIG.dimTo
+    ? (h >= CONFIG.dimFrom || h < CONFIG.dimTo)
+    : (h >= CONFIG.dimFrom && h < CONFIG.dimTo));
+  document.body.style.opacity = dim ? "0.35" : "1";
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) drawCalendar();
+}
+
+// ---- カレンダー ----
+function drawCalendar() {
+  var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  $("caltitle").innerHTML = y + "年 " + (m + 1) + "月";
+  var first = new Date(y, m, 1).getDay();
+  var days = new Date(y, m + 1, 0).getDate();
+  var prevDays = new Date(y, m, 0).getDate();
+  var html = "", cell = 0, i;
+  for (var row = 0; row < 6; row++) {
+    html += "<tr>";
+    for (var c = 0; c < 7; c++, cell++) {
+      var n = cell - first + 1, cls = c === 0 ? "sun" : (c === 6 ? "sat" : ""), txt;
+      if (n < 1) { txt = prevDays + n; cls = "other"; }
+      else if (n > days) { txt = n - days; cls = "other"; }
+      else { txt = n; if (n === now.getDate()) cls += " today"; }
+      html += '<td class="' + cls + '"><span>' + txt + "</span></td>";
+    }
+    html += "</tr>";
+    if (cell - first + 1 > days) break;
+  }
+  $("calbody").innerHTML = html;
+}
+
+// ---- 天気（Open-Meteo, WMO weather code） ----
+function wmo(code) {
+  if (code === 0) return ["☀", "快晴"];
+  if (code <= 2) return ["🌤", "晴れ"];
+  if (code === 3) return ["☁", "くもり"];
+  if (code <= 48) return ["🌫", "霧"];
+  if (code <= 57) return ["🌦", "霧雨"];
+  if (code <= 67) return ["☔", "雨"];
+  if (code <= 77) return ["❄", "雪"];
+  if (code <= 82) return ["🌧", "にわか雨"];
+  if (code <= 86) return ["🌨", "にわか雪"];
+  return ["⚡", "雷雨"];
+}
+function loadWeather() {
+  $("wtitle").innerHTML = "天気・" + CONFIG.placeName;
+  var url = "https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.latitude +
+    "&longitude=" + CONFIG.longitude +
+    "&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5";
+  var xhr = new XMLHttpRequest();
+  xhr.open("GET", url, true);
+  xhr.timeout = 15000;
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== 4) return;
+    if (xhr.status !== 200) { $("wdesc").innerHTML = "天気を取得できません（オフライン？）"; return; }
+    try {
+      var j = JSON.parse(xhr.responseText), cw = j.current_weather, w = wmo(cw.weathercode);
+      $("wnow").innerHTML = w[0] + " " + Math.round(cw.temperature) + "°";
+      $("wdesc").innerHTML = w[1] + "　風 " + Math.round(cw.windspeed) + " km/h";
+      var r1 = "", r2 = "", r3 = "";
+      for (var i = 0; i < j.daily.time.length; i++) {
+        var p = j.daily.time[i].split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
+        r1 += "<td>" + (i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")") + "</td>";
+        r2 += '<td class="icon">' + wmo(j.daily.weathercode[i])[0] + "</td>";
+        r3 += '<td><span class="hi">' + Math.round(j.daily.temperature_2m_max[i]) + '</span> / <span class="lo">' +
+          Math.round(j.daily.temperature_2m_min[i]) + "</span></td>";
+      }
+      $("wdays").innerHTML = "<tr>" + r1 + "</tr><tr>" + r2 + "</tr><tr>" + r3 + "</tr>";
+      var t = new Date();
+      $("wupdated").innerHTML = "更新 " + t.getHours() + ":" + pad(t.getMinutes());
+    } catch (e) { $("wdesc").innerHTML = "天気データの読み込みに失敗しました"; }
+  };
+  xhr.send();
+}
+
+tick(); drawCalendar(); loadWeather();
+setInterval(tick, 1000);
+setInterval(loadWeather, CONFIG.weatherRefreshMinutes * 60000);
+// 長時間つけっぱなし対策：1日1回ページを再読み込み
+setTimeout(function () { location.reload(); }, 24 * 3600 * 1000);
+</script>
+</body>
+</html>

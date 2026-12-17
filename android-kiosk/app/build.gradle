@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'jp.dashboard.kiosk'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'jp.dashboard.kiosk'
+        minSdk 21          // Xperia Tablet Z は Android 5.1 (API 22)
+        targetSdk 22       // 古い端末向け：実行時パーミッション等の新挙動を避ける
+        versionCode 1
+        versionName '1.0'
+    }
+    // ダッシュボード本体（../../dashboard/index.html）をそのまま assets に入れる
+    sourceSets { main { assets.srcDirs = ['../../dashboard'] } }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false; checkReleaseBuilds false }
+}

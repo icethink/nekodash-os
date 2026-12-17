@@ -1,0 +1,37 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Based on the archived sony-yuga-downstream port (same fusion3 / APQ8064 platform)
+maintainer=""
+pkgname=device-sony-pollux
+pkgdesc="Sony Xperia Tablet Z (LTE: SGP321 / SO-03E)"
+pkgver=1
+pkgrel=1
+url="https://postmarketos.org"
+license="MIT"
+arch="armv7"
+options="!check !archcheck"
+depends="
+	firmware-sony-fusion3
+	linux-sony-pollux
+	mkbootimg
+	msm-fb-refresher
+	postmarketos-base
+	postmarketos-base-downstream-disable-udev-v4l
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="
+4660663353c1a3ad64bd17ab778c19d71eb16b73c8e15181c26e9cfa9829779cd9e8805bca795a040919520f98004ca4046bbe22f73c501e03fd9b7be91c1a14  deviceinfo
+c1e82947ad9389544411bab555a70e5ee16ff2fff908297f60cbff3ccc0f262d18191e6aece8c75eb52415056a58fcc355a17a8690dc2410eb79e28b0d73a321  kernel-cmdline.conf
+"

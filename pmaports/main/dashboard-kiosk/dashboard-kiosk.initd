@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+description="Full-screen dashboard (Xorg + Firefox ESR kiosk)"
+
+command="/usr/bin/xinit"
+command_args="/usr/bin/dashboard-session -- :0 vt1 -nocursor -nolisten tcp"
+command_background="true"
+pidfile="/run/dashboard-kiosk.pid"
+output_log="/var/log/dashboard-kiosk.log"
+error_log="/var/log/dashboard-kiosk.log"
+
+start_pre() {
+	export DASHBOARD_URL
+}
+
+depend() {
+	need localmount
+	after net msm-fb-refresher
+}

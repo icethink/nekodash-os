@@ -1,0 +1,23 @@
+#!/bin/sh
+# X の中で動くセッション：画面を消さない設定にして、Firefox ESR をキオスクで開く。
+# 落ちても 3 秒後に自動で再起動する。
+xset s off
+xset -dpms
+xset s noblank
+unclutter-xfixes --hide-on-touch >/dev/null 2>&1 &
+
+# ダッシュボードの場所（Web 上のページにしたい場合は /etc/conf.d/dashboard-kiosk で URL を変える）
+URL="${DASHBOARD_URL:-file:///usr/share/dashboard/index.html}"
+PROFILE=/var/lib/dashboard-firefox
+
+mkdir -p "$PROFILE"
+cp /usr/share/dashboard/user.js "$PROFILE"/user.js
+
+export MOZ_USE_XINPUT2=1          # タッチでスクロールできるようにする
+export MOZ_DISABLE_CONTENT_SANDBOX=1
+
+while true; do
+	rm -f "$PROFILE"/lock "$PROFILE"/.parentlock
+	firefox-esr --kiosk --no-remote --profile "$PROFILE" "$URL"
+	sleep 3
+done

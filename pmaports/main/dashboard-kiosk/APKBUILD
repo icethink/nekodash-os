@@ -1,0 +1,50 @@
+# ダッシュボード専用の画面：起動すると Xorg(fbdev) + Firefox ESR キオスクでダッシュボードだけを表示
+# (Alpine の armv7 には Chromium が無いので Firefox ESR を使う)
+maintainer=""
+pkgname=dashboard-kiosk
+pkgver=1.1
+pkgrel=1
+pkgdesc="Full-screen dashboard kiosk for old tablets"
+url="https://github.com/icethink/nekodash-os"
+arch="noarch"
+license="MIT"
+options="!check"
+depends="
+	firefox-esr
+	openrc
+	font-noto-cjk
+	font-noto-emoji
+	unclutter-xfixes
+	xf86-input-evdev
+	xf86-video-fbdev
+	xinit
+	xorg-server
+	xset
+"
+install="$pkgname.post-install"
+source="
+	index.html
+	user.js
+	dashboard-session
+	dashboard-kiosk.initd
+	dashboard-kiosk.confd
+	10-fbdev.conf
+"
+
+package() {
+	install -Dm644 "$srcdir"/index.html "$pkgdir"/usr/share/dashboard/index.html
+	install -Dm644 "$srcdir"/user.js "$pkgdir"/usr/share/dashboard/user.js
+	install -Dm755 "$srcdir"/dashboard-session "$pkgdir"/usr/bin/dashboard-session
+	install -Dm755 "$srcdir"/dashboard-kiosk.initd "$pkgdir"/etc/init.d/dashboard-kiosk
+	install -Dm644 "$srcdir"/dashboard-kiosk.confd "$pkgdir"/etc/conf.d/dashboard-kiosk
+	install -Dm644 "$srcdir"/10-fbdev.conf "$pkgdir"/etc/X11/xorg.conf.d/10-fbdev.conf
+}
+
+sha512sums="
+8341497678d9ec288f7f522c8591c79620f5427dbdf331b26cfa147b25de00a49423d04669ae9c3c0036e36a606f71e9fa571bd0f524d2ffe38441a7f3eac3d8  index.html
+1ebf103c5e33ab5fc64145f4c7599e8f54de6a05a0b578f895dcc4ed5861af410d9ecb5b902b28f4b0c2f6f858e362747c1123e8e03b6353d9430a57641efb3a  user.js
+f40f642dbbb0c9343377d9fc94bb3e8d752b6b71ea96654b2a60e51653b62ae0de8345e310801c2c23271b6b790bfaf739d7bf98feff1e65e5fa16e02d4b1e1d  dashboard-session
+e67fbcf8d2a2117a5e7190b1b59f8739d91b69bc6a0e82842544c1e1dc7834eb1b3fa1a62aa81cce89b274cebd5a97735b979ea655e514c7daf1a170a2b0f8ae  dashboard-kiosk.initd
+9ced17fccb2682312fcc5101e940c8c8e48b47ded9ae4abf95940a20984673eb26c576e69cf4ed5ffde8d5d9a44948fb343bf039adb995c1e00aba39aa027760  dashboard-kiosk.confd
+6e19ecb083fd079f35b9f15758517f30c0828de663fd91068efead240166e5fa4396b4d986d436ec5342c86b7a1323a569c8ce17ffa409362066cfda0df3088f  10-fbdev.conf
+"
