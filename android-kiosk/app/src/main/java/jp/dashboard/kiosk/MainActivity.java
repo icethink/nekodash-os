@@ -2,11 +2,15 @@ package jp.dashboard.kiosk;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Base64;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,6 +19,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -49,6 +55,7 @@ import javax.net.ssl.X509TrustManager;
  */
 public class MainActivity extends Activity {
     private static final String URL_PAGE = "file:///android_asset/index.html";
+    private static final String PREFS = "nekodash";
     private WebView web;
     private final long[] taps = new long[5];
     private int tapIndex = 0;
@@ -86,6 +93,54 @@ public class MainActivity extends Activity {
         public void loadNowPlaying(String user, String apiKey) {
             fetchNowPlaying(user, apiKey);
         }
+        // 端末に保存した Last.fm 設定を JS に渡す（リポジトリには入れない）
+        @JavascriptInterface
+        public String getUser() {
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("lastfm_user", "");
+        }
+        @JavascriptInterface
+        public String getApiKey() {
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("lastfm_key", "");
+        }
+    }
+
+    /** 画面左上 5 回タップで開く設定ダイアログ。Last.fm のユーザー名/APIキーを端末に保存。 */
+    private void showConfigDialog() {
+        final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * d);
+        final EditText eu = new EditText(this);
+        eu.setHint("Last.fm ユーザー名");
+        eu.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        eu.setText(sp.getString("lastfm_user", ""));
+        final EditText ek = new EditText(this);
+        ek.setHint("Last.fm API キー");
+        ek.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        ek.setText(sp.getString("lastfm_key", ""));
+        LinearLayout ll = new LinearLayout(this);
+        ll.setOrientation(LinearLayout.VERTICAL);
+        ll.setPadding(pad, pad, pad, pad);
+        ll.addView(eu);
+        ll.addView(ek);
+        new AlertDialog.Builder(this)
+                .setTitle("ダッシュボード設定")
+                .setView(ll)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dlg, int which) {
+                        sp.edit()
+                                .putString("lastfm_user", eu.getText().toString().trim())
+                                .putString("lastfm_key", ek.getText().toString().trim())
+                                .apply();
+                        if (web != null) web.reload();
+                    }
+                })
+                .setNeutralButton("Android設定", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dlg, int which) {
+                        startActivity(new Intent(Settings.ACTION_SETTINGS));
+                    }
+                })
+                .setNegativeButton("閉じる", null)
+                .show();
     }
 
     private void fetchNowPlaying(final String user, final String apiKey) {
@@ -272,7 +327,7 @@ public class MainActivity extends Activity {
             tapIndex++;
             if (tapIndex >= 5 && now - taps[tapIndex % 5] < 2000) {
                 tapIndex = 0;
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
+                showConfigDialog();
                 return true;
             }
         }

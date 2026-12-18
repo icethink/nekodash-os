@@ -75,12 +75,25 @@
 </table>
 <script>
 var CONFIG = {
-  lastfmUser: "",        // ← Last.fm のユーザー名
-  lastfmApiKey: "",      // ← Last.fm API キー
+  // Last.fm の値はここには書かない（公開リポジトリ対策）。
+  // 実機では「画面左上を5回タップ→設定」で入力し端末に保存される。
+  // ブラウザ検証時だけ下に直接入れてもよい（コミットしないこと）。
+  lastfmUser: "",
+  lastfmApiKey: "",
   nowPlayingRefreshSec: 20,
   dimFrom: 23,           // 夜間に画面を暗く（不要なら -1）
   dimTo: 6
 };
+
+// 端末に保存された設定を優先（アプリの設定画面で入力した値）
+function lfUser() {
+  if (window.AndroidNative && window.AndroidNative.getUser) { try { return window.AndroidNative.getUser() || ""; } catch (e) {} }
+  return CONFIG.lastfmUser || "";
+}
+function lfKey() {
+  if (window.AndroidNative && window.AndroidNative.getApiKey) { try { return window.AndroidNative.getApiKey() || ""; } catch (e) {} }
+  return CONFIG.lastfmApiKey || "";
+}
 
 var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -177,7 +190,7 @@ window.__onNowPlayingError = function (reason) {
 // ブラウザ/qemu 用フォールバック（アプリ内では使わない）
 function xhrNowPlaying() {
   var url = "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=" +
-    encodeURIComponent(CONFIG.lastfmUser) + "&api_key=" + encodeURIComponent(CONFIG.lastfmApiKey) +
+    encodeURIComponent(lfUser()) + "&api_key=" + encodeURIComponent(lfKey()) +
     "&format=json&limit=1";
   var xhr = new XMLHttpRequest();
   xhr.open("GET", url, true);
@@ -204,16 +217,16 @@ function xhrNowPlaying() {
 }
 
 function loadNowPlaying() {
-  if (!CONFIG.lastfmUser || !CONFIG.lastfmApiKey) {
+  if (!lfUser() || !lfKey()) {
     $("npart").style.display = "none";
     $("nptrack").innerHTML = "設定待ち";
     $("npartist").innerHTML = "";
     $("npstate").className = "";
-    $("npstate").innerHTML = "Last.fm のユーザー名とAPIキーを設定してにゃ";
+    $("npstate").innerHTML = "画面左上を5回タップ → 設定 で Last.fm を入力してにゃ";
     return;
   }
   if (window.AndroidNative && window.AndroidNative.loadNowPlaying) {
-    try { window.AndroidNative.loadNowPlaying(CONFIG.lastfmUser, CONFIG.lastfmApiKey); return; }
+    try { window.AndroidNative.loadNowPlaying(lfUser(), lfKey()); return; }
     catch (e) { /* XHR へ */ }
   }
   xhrNowPlaying();
