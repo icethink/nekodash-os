@@ -8,14 +8,12 @@
 <title>Dashboard</title>
 <!--
   古いタブレット向けダッシュボード（Sony Xperia Tablet Z / Android 4.1 対応）
-  重要: Android 4.1 の WebView は古いので以下を使わない
-    - vw/vh/vmin 単位（未対応）→ JS でルート font-size を決めて em で組む
-    - flexbox の flex-wrap / flex-basis（未対応）→ <table> レイアウト
-    - 絵文字（4.1 に絵文字フォントが無い）→ テキスト/記号のみ
-  Now Playing: Last.fm の user.getRecentTracks を使い、別端末で再生中の曲を表示する。
-    取得と画像(アルバムアート)の取得はアプリ(Java)側が行い window.__onNowPlaying に渡す。
-    アプリ外(ブラウザ/qemu)では XHR に自動フォールバック。
-  設定は下の CONFIG。lastfmUser / lastfmApiKey を入れると動く。
+  重要: Android 4.1 の WebView は古いので vw/vh/vmin・flex-wrap・絵文字を使わない
+    （→ ルート font-size を JS で決めて em、<table> レイアウト、テキスト/記号のみ）
+  Now Playing: ListenBrainz（無料・APIキー不要）の playing-now を使い、
+    別端末で再生中の曲を表示する。取得とアルバムアート取得はアプリ(Java)側が行い
+    window.__onNowPlaying に渡す。アプリ外(ブラウザ/qemu)では XHR に自動フォールバック。
+  ユーザー名は実機では「画面左上を5回タップ→設定」で入力・端末保存（リポジトリに入れない）。
 -->
 <style>
   * { -webkit-box-sizing: border-box; box-sizing: border-box; }
@@ -30,7 +28,6 @@
   #sec { font-size: 2em; color: #7d8aa0; }
   #date { font-size: 1.7em; color: #aab6c8; margin-top: 0.4em; }
   h2 { margin: 0 0 0.6em; font-size: 1.1em; font-weight: normal; color: #7d8aa0; letter-spacing: 0.08em; }
-  /* Now Playing */
   .npcell { text-align: center; vertical-align: middle; }
   #npart { height: 5.3em; width: auto; max-width: 80%; border-radius: 0.4em; display: none;
     margin: 0.1em auto 0.5em; }
@@ -38,7 +35,6 @@
   #npartist { font-size: 1.25em; color: #aab6c8; margin-top: 0.2em; }
   #npstate { font-size: 1.05em; color: #5c6880; margin-top: 0.5em; }
   #npstate.on { color: #7ad08a; }
-  /* カレンダー */
   table.cal { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .cal th { font-size: 1em; color: #7d8aa0; font-weight: normal; padding-bottom: 0.4em; }
   .cal td { text-align: center; font-size: 1.05em; padding: 0.2em 0; }
@@ -75,30 +71,25 @@
 </table>
 <script>
 var CONFIG = {
-  // Last.fm の値はここには書かない（公開リポジトリ対策）。
+  // ListenBrainz のユーザー名はここに書かない（公開リポジトリ対策）。
   // 実機では「画面左上を5回タップ→設定」で入力し端末に保存される。
   // ブラウザ検証時だけ下に直接入れてもよい（コミットしないこと）。
-  lastfmUser: "",
-  lastfmApiKey: "",
+  listenBrainzUser: "",
   nowPlayingRefreshSec: 20,
   dimFrom: 23,           // 夜間に画面を暗く（不要なら -1）
   dimTo: 6
 };
 
-// 端末に保存された設定を優先（アプリの設定画面で入力した値）
-function lfUser() {
-  if (window.AndroidNative && window.AndroidNative.getUser) { try { return window.AndroidNative.getUser() || ""; } catch (e) {} }
-  return CONFIG.lastfmUser || "";
-}
-function lfKey() {
-  if (window.AndroidNative && window.AndroidNative.getApiKey) { try { return window.AndroidNative.getApiKey() || ""; } catch (e) {} }
-  return CONFIG.lastfmApiKey || "";
-}
-
 var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 function pad(n) { return (n < 10 ? "0" : "") + n; }
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+// 端末に保存された設定を優先（アプリの設定画面で入力した値）
+function lbUser() {
+  if (window.AndroidNative && window.AndroidNative.getUser) { try { return window.AndroidNative.getUser() || ""; } catch (e) {} }
+  return CONFIG.listenBrainzUser || "";
+}
 
 // ---- 画面サイズに合わせてルート font-size を決める（vmin 代わり） ----
 function fitFont() {
@@ -146,7 +137,7 @@ function drawCalendar() {
   $("calbody").innerHTML = html;
 }
 
-// ---- Now Playing（Last.fm） ----
+// ---- Now Playing（ListenBrainz） ----
 function renderNP(j) {
   var art = $("npart");
   if (!j || !j.title) {
@@ -187,46 +178,57 @@ window.__onNowPlayingError = function (reason) {
   $("npstate").innerHTML = reason ? "（" + reason + "）" : "";
 };
 
+// ListenBrainz listen → 表示オブジェクト
+function fromListen(t, playing) {
+  if (!t) return {};
+  var m = t.track_metadata || {};
+  var mbid = (m.mbid_mapping && m.mbid_mapping.release_mbid) ||
+    (m.additional_info && m.additional_info.release_mbid) || "";
+  return {
+    playing: !!playing,
+    title: m.track_name || "",
+    artist: m.artist_name || "",
+    album: m.release_name || "",
+    art: mbid ? ("https://coverartarchive.org/release/" + mbid + "/front-250") : ""
+  };
+}
+
 // ブラウザ/qemu 用フォールバック（アプリ内では使わない）
 function xhrNowPlaying() {
-  var url = "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=" +
-    encodeURIComponent(lfUser()) + "&api_key=" + encodeURIComponent(lfKey()) +
-    "&format=json&limit=1";
-  var xhr = new XMLHttpRequest();
-  xhr.open("GET", url, true);
-  xhr.timeout = 15000;
-  xhr.onreadystatechange = function () {
-    if (xhr.readyState !== 4) return;
-    if (xhr.status !== 200) { window.__onNowPlayingError("HTTP " + xhr.status); return; }
-    try {
-      var r = JSON.parse(xhr.responseText);
-      if (r.error) { window.__onNowPlayingError(r.message || "error"); return; }
-      var arr = r.recenttracks && r.recenttracks.track;
-      var t = arr && arr.length ? arr[0] : arr;
-      if (!t) { renderNP({}); return; }
-      var img = "", im = t.image || [];
-      for (var i = im.length - 1; i >= 0; i--) { if (im[i]["#text"]) { img = im[i]["#text"]; break; } }
-      renderNP({
-        playing: !!(t["@attr"] && t["@attr"].nowplaying === "true"),
-        title: t.name, artist: t.artist && (t.artist["#text"] || t.artist.name),
-        album: t.album && t.album["#text"], art: img
-      });
-    } catch (e) { window.__onNowPlayingError("parse"); }
-  };
-  xhr.send();
+  var user = lbUser();
+  function get(url, cb) {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", url, true);
+    xhr.timeout = 15000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      if (xhr.status !== 200) { cb(null); return; }
+      try { cb(JSON.parse(xhr.responseText)); } catch (e) { cb(null); }
+    };
+    xhr.send();
+  }
+  var base = "https://api.listenbrainz.org/1/user/" + encodeURIComponent(user);
+  get(base + "/playing-now", function (r) {
+    var ls = r && r.payload && r.payload.listens;
+    if (ls && ls.length) { renderNP(fromListen(ls[0], true)); return; }
+    get(base + "/listens?count=1", function (r2) {
+      var l2 = r2 && r2.payload && r2.payload.listens;
+      renderNP(l2 && l2.length ? fromListen(l2[0], false) : {});
+    });
+  });
 }
 
 function loadNowPlaying() {
-  if (!lfUser() || !lfKey()) {
+  if (!lbUser()) {
     $("npart").style.display = "none";
     $("nptrack").innerHTML = "設定待ち";
     $("npartist").innerHTML = "";
     $("npstate").className = "";
-    $("npstate").innerHTML = "画面左上を5回タップ → 設定 で Last.fm を入力してにゃ";
+    $("npstate").innerHTML = "画面左上を5回タップ → 設定 で ListenBrainz のユーザー名を入力してにゃ";
     return;
   }
   if (window.AndroidNative && window.AndroidNative.loadNowPlaying) {
-    try { window.AndroidNative.loadNowPlaying(lfUser(), lfKey()); return; }
+    try { window.AndroidNative.loadNowPlaying(lbUser()); return; }
     catch (e) { /* XHR へ */ }
   }
   xhrNowPlaying();

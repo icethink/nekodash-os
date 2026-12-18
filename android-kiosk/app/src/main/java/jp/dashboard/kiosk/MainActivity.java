@@ -90,47 +90,35 @@ public class MainActivity extends Activity {
     // ---- JS <-> Java 橋渡し ----
     private class Bridge {
         @JavascriptInterface
-        public void loadNowPlaying(String user, String apiKey) {
-            fetchNowPlaying(user, apiKey);
+        public void loadNowPlaying(String user) {
+            fetchNowPlaying(user);
         }
-        // 端末に保存した Last.fm 設定を JS に渡す（リポジトリには入れない）
+        // 端末に保存した ListenBrainz ユーザー名を JS に渡す（リポジトリには入れない）
         @JavascriptInterface
         public String getUser() {
-            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("lastfm_user", "");
-        }
-        @JavascriptInterface
-        public String getApiKey() {
-            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("lastfm_key", "");
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("lb_user", "");
         }
     }
 
-    /** 画面左上 5 回タップで開く設定ダイアログ。Last.fm のユーザー名/APIキーを端末に保存。 */
+    /** 画面左上 5 回タップで開く設定ダイアログ。ListenBrainz のユーザー名を端末に保存。 */
     private void showConfigDialog() {
         final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         float d = getResources().getDisplayMetrics().density;
         int pad = (int) (16 * d);
         final EditText eu = new EditText(this);
-        eu.setHint("Last.fm ユーザー名");
+        eu.setHint("ListenBrainz ユーザー名");
         eu.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        eu.setText(sp.getString("lastfm_user", ""));
-        final EditText ek = new EditText(this);
-        ek.setHint("Last.fm API キー");
-        ek.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        ek.setText(sp.getString("lastfm_key", ""));
+        eu.setText(sp.getString("lb_user", ""));
         LinearLayout ll = new LinearLayout(this);
         ll.setOrientation(LinearLayout.VERTICAL);
         ll.setPadding(pad, pad, pad, pad);
         ll.addView(eu);
-        ll.addView(ek);
         new AlertDialog.Builder(this)
                 .setTitle("ダッシュボード設定")
                 .setView(ll)
                 .setPositiveButton("保存", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface dlg, int which) {
-                        sp.edit()
-                                .putString("lastfm_user", eu.getText().toString().trim())
-                                .putString("lastfm_key", ek.getText().toString().trim())
-                                .apply();
+                        sp.edit().putString("lb_user", eu.getText().toString().trim()).apply();
                         if (web != null) web.reload();
                     }
                 })
@@ -143,48 +131,43 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void fetchNowPlaying(final String user, final String apiKey) {
+    private void fetchNowPlaying(final String user) {
         new Thread(new Runnable() {
             public void run() {
                 String err = null;
                 JSONObject out = null;
                 try {
-                    String api = "http://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user="
-                            + enc(user) + "&api_key=" + enc(apiKey) + "&format=json&limit=1";
-                    String body = httpGetText(api);
-                    JSONObject root = new JSONObject(body);
-                    if (root.has("error")) {
-                        err = "Last.fm: " + root.optString("message", "error");
-                    } else {
-                        JSONObject rt = root.getJSONObject("recenttracks");
-                        JSONArray arr = rt.optJSONArray("track");
-                        JSONObject t0 = (arr != null && arr.length() > 0) ? arr.getJSONObject(0) : rt.optJSONObject("track");
-                        out = new JSONObject();
-                        if (t0 != null) {
-                            String title = t0.optString("name", "");
-                            String artist = t0.optJSONObject("artist") != null ? t0.getJSONObject("artist").optString("#text", "") : "";
-                            String album = t0.optJSONObject("album") != null ? t0.getJSONObject("album").optString("#text", "") : "";
-                            boolean playing = t0.optJSONObject("@attr") != null
-                                    && "true".equals(t0.getJSONObject("@attr").optString("nowplaying", ""));
-                            String imgUrl = "";
-                            JSONArray imgs = t0.optJSONArray("image");
-                            if (imgs != null) {
-                                for (int i = imgs.length() - 1; i >= 0; i--) {
-                                    String u = imgs.getJSONObject(i).optString("#text", "");
-                                    if (u.length() > 0) { imgUrl = u; break; }
-                                }
-                            }
-                            String art = "";
-                            if (imgUrl.length() > 0) {
-                                String b64 = fetchImageBase64(imgUrl);
-                                if (b64 != null) art = "data:image/jpeg;base64," + b64;
-                            }
-                            out.put("playing", playing);
-                            out.put("title", title);
-                            out.put("artist", artist);
-                            out.put("album", album);
-                            out.put("art", art);
+                    String base = "https://api.listenbrainz.org/1/user/" + enc(user);
+                    boolean playing = true;
+                    JSONObject listen = firstListen(httpGetText(base + "/playing-now"));
+                    if (listen == null) {
+                        playing = false;
+                        listen = firstListen(httpGetText(base + "/listens?count=1"));
+                    }
+                    out = new JSONObject();
+                    if (listen != null) {
+                        JSONObject m = listen.optJSONObject("track_metadata");
+                        if (m == null) m = new JSONObject();
+                        String title = m.optString("track_name", "");
+                        String artist = m.optString("artist_name", "");
+                        String album = m.optString("release_name", "");
+                        String mbid = "";
+                        JSONObject map = m.optJSONObject("mbid_mapping");
+                        if (map != null) mbid = map.optString("release_mbid", "");
+                        if (mbid.length() == 0) {
+                            JSONObject ai = m.optJSONObject("additional_info");
+                            if (ai != null) mbid = ai.optString("release_mbid", "");
                         }
+                        String art = "";
+                        if (mbid.length() > 0) {
+                            String b64 = fetchImageBase64("https://coverartarchive.org/release/" + mbid + "/front-250");
+                            if (b64 != null) art = "data:image/jpeg;base64," + b64;
+                        }
+                        out.put("playing", playing);
+                        out.put("title", title);
+                        out.put("artist", artist);
+                        out.put("album", album);
+                        out.put("art", art);
                     }
                 } catch (Throwable t) {
                     err = t.getClass().getSimpleName();
@@ -192,6 +175,18 @@ public class MainActivity extends Activity {
                 deliverNP(out, err);
             }
         }).start();
+    }
+
+    /** ListenBrainz のレスポンスから最初の listen を取り出す（無ければ null）。 */
+    private static JSONObject firstListen(String body) {
+        try {
+            JSONObject root = new JSONObject(body);
+            JSONObject payload = root.optJSONObject("payload");
+            if (payload == null) return null;
+            JSONArray ls = payload.optJSONArray("listens");
+            if (ls != null && ls.length() > 0) return ls.getJSONObject(0);
+        } catch (Throwable t) { /* no-op */ }
+        return null;
     }
 
     private void deliverNP(final JSONObject out, final String err) {
@@ -220,6 +215,14 @@ public class MainActivity extends Activity {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(u).openConnection();
+            if (c instanceof HttpsURLConnection) {
+                // 古い端末向けに TLS1.2+SNI を有効化。
+                SSLContext ctx = SSLContext.getInstance("TLS");
+                ctx.init(null, new TrustManager[]{TRUST_ALL}, new java.security.SecureRandom());
+                HttpsURLConnection h = (HttpsURLConnection) c;
+                h.setSSLSocketFactory(new Tls12SocketFactory(ctx.getSocketFactory()));
+                h.setHostnameVerifier(ALLOW_ALL_HOSTS);
+            }
             c.setInstanceFollowRedirects(true);
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);
