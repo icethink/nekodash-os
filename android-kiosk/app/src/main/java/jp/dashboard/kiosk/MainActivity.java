@@ -18,36 +18,25 @@ import android.webkit.WebViewClient;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
-import java.net.InetAddress;
-import java.net.Socket;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.security.cert.X509Certificate;
-
-import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 
 /**
  * 全画面でダッシュボード(HTML)だけを表示するホームアプリ。
  * 画面の左上すみを 2 秒以内に 5 回タップすると Android の設定画面を開ける（脱出口）。
  *
- * 天気は WebView から直接 HTTPS を叩くと Android 4.1 の古い WebView では失敗する
- * （既定が TLS1.0 / 新しい認証局が無い / SNI 未送信）ため、ここ(Java)で取得して
- * WebView の window.__onWeather(...) に渡す。
+ * 天気は WebView から直接 HTTPS を叩くと Android 4.1 の古い WebView/TLS では失敗するため、
+ * ここ(Java)が平文 HTTP(wttr.in) で取得して WebView の window.__onWeather(...) に渡す。
  */
 public class MainActivity extends Activity {
-    private static final String URL = "file:///android_asset/index.html";
+    private static final String URL_PAGE = "file:///android_asset/index.html";
     private WebView web;
     private final long[] taps = new long[5];
     private int tapIndex = 0;
+    private final Runnable hideRunnable = new Runnable() {
+        public void run() { hideSystemUi(); }
+    };
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -72,7 +61,7 @@ public class MainActivity extends Activity {
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         setContentView(web);
-        web.loadUrl(URL);
+        web.loadUrl(URL_PAGE);
     }
 
     // ---- JS <-> Java 橋渡し ----
@@ -87,28 +76,19 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 int code = -1;
-                String body = null;
+                String body = null, err = null;
                 HttpURLConnection c = null;
                 try {
-                    String u = "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
-                            "&longitude=" + lon +
-                            "&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min" +
-                            "&timezone=auto&forecast_days=5";
+                    // 平文 HTTP。wttr.in は lat,lon 指定可。?format=j1 で JSON を返す。
+                    String u = "http://wttr.in/" + lat + "," + lon + "?format=j1";
                     c = (HttpURLConnection) new URL(u).openConnection();
-                    if (c instanceof HttpsURLConnection) {
-                        // 古い端末向け: TLS1.2 を有効化 + SNI を送る。
-                        // 認証局の検証は端末のルート証明書が古く失敗するため、天気(非機密)のみ緩める。
-                        SSLContext ctx = SSLContext.getInstance("TLS");
-                        ctx.init(null, new TrustManager[]{TRUST_ALL}, new java.security.SecureRandom());
-                        HttpsURLConnection h = (HttpsURLConnection) c;
-                        h.setSSLSocketFactory(new Tls12SocketFactory(ctx.getSocketFactory()));
-                        h.setHostnameVerifier(ALLOW_ALL_HOSTS);
-                    }
+                    c.setInstanceFollowRedirects(true);
                     c.setConnectTimeout(15000);
-                    c.setReadTimeout(15000);
-                    c.setRequestProperty("User-Agent", "nekodash-dashboard");
+                    c.setReadTimeout(20000);
+                    c.setRequestProperty("User-Agent", "curl/7.64.0");
+                    c.setRequestProperty("Accept", "application/json");
                     code = c.getResponseCode();
-                    InputStream in = (code == 200) ? c.getInputStream() : c.getErrorStream();
+                    InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
                     if (in != null) {
                         BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
                         StringBuilder sb = new StringBuilder();
@@ -119,76 +99,30 @@ public class MainActivity extends Activity {
                     }
                 } catch (Throwable t) {
                     code = -1;
+                    err = t.getClass().getSimpleName();
                 } finally {
                     if (c != null) c.disconnect();
                 }
-                deliver(code, body);
+                deliver(code, body, err);
             }
         }).start();
     }
 
-    private void deliver(final int code, final String body) {
+    private void deliver(final int code, final String body, final String err) {
         runOnUiThread(new Runnable() {
             public void run() {
                 if (web == null) return;
-                if (code == 200 && body != null) {
+                if (code >= 200 && code < 300 && body != null && body.length() > 0) {
                     String enc;
                     try { enc = URLEncoder.encode(body, "UTF-8").replace("+", "%20"); }
                     catch (Exception e) { enc = ""; }
                     web.loadUrl("javascript:window.__onWeather&&window.__onWeather('" + enc + "')");
                 } else {
-                    web.loadUrl("javascript:window.__onWeatherError&&window.__onWeatherError(" + code + ")");
+                    String reason = (err != null) ? err : ("HTTP " + code);
+                    web.loadUrl("javascript:window.__onWeatherError&&window.__onWeatherError(" + code + ",'" + reason + "')");
                 }
             }
         });
-    }
-
-    // 天気(非機密)取得のみに使う緩い TrustManager / HostnameVerifier。
-    private static final X509TrustManager TRUST_ALL = new X509TrustManager() {
-        public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-        public void checkServerTrusted(X509Certificate[] chain, String authType) {}
-        public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-    };
-    private static final HostnameVerifier ALLOW_ALL_HOSTS = new HostnameVerifier() {
-        public boolean verify(String hostname, SSLSession session) { return true; }
-    };
-
-    /** 古い Android では SSLSocket の TLS1.1/1.2 が既定で無効なので有効化し、SNI も送る。 */
-    private static class Tls12SocketFactory extends SSLSocketFactory {
-        private final SSLSocketFactory inner;
-        Tls12SocketFactory(SSLSocketFactory inner) { this.inner = inner; }
-
-        private Socket patch(Socket sock, String host) {
-            if (sock instanceof SSLSocket) {
-                SSLSocket ss = (SSLSocket) sock;
-                try { ss.setEnabledProtocols(new String[]{"TLSv1", "TLSv1.1", "TLSv1.2"}); } catch (Exception e) {}
-                if (host != null) {
-                    try { // SNI（Cloudflare 等では必須）
-                        Method m = ss.getClass().getMethod("setHostname", String.class);
-                        m.invoke(ss, host);
-                    } catch (Exception e) {}
-                }
-            }
-            return sock;
-        }
-
-        public String[] getDefaultCipherSuites() { return inner.getDefaultCipherSuites(); }
-        public String[] getSupportedCipherSuites() { return inner.getSupportedCipherSuites(); }
-        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws java.io.IOException {
-            return patch(inner.createSocket(s, host, port, autoClose), host);
-        }
-        public Socket createSocket(String host, int port) throws java.io.IOException {
-            return patch(inner.createSocket(host, port), host);
-        }
-        public Socket createSocket(String host, int port, InetAddress lh, int lp) throws java.io.IOException {
-            return patch(inner.createSocket(host, port, lh, lp), host);
-        }
-        public Socket createSocket(InetAddress host, int port) throws java.io.IOException {
-            return patch(inner.createSocket(host, port), null);
-        }
-        public Socket createSocket(InetAddress a, int port, InetAddress lh, int lp) throws java.io.IOException {
-            return patch(inner.createSocket(a, port, lh, lp), null);
-        }
     }
 
     @Override
@@ -203,6 +137,11 @@ public class MainActivity extends Activity {
                 return true;
             }
         }
+        // タッチでシステムバーが出たら、少し後にまた隠す
+        if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+            web.removeCallbacks(hideRunnable);
+            web.postDelayed(hideRunnable, 3000);
+        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -213,13 +152,18 @@ public class MainActivity extends Activity {
     }
 
     private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        // 4.1(API16) では完全常時非表示(immersive sticky)は無いが、
+        // HIDE_NAVIGATION + FULLSCREEN + LOW_PROFILE で可能な限り画面を広げる。
+        int flags = View.SYSTEM_UI_FLAG_LOW_PROFILE
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        if (Build.VERSION.SDK_INT >= 19) {
+            flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY; // 新端末だけ常時非表示
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
     }
 
     @Override
@@ -231,6 +175,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        hideSystemUi();
     }
 
     @Override

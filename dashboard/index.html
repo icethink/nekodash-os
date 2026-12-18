@@ -17,15 +17,17 @@
         オフラインでも時計とカレンダーは動く。
 -->
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; background: #10141a; color: #e8ecf1;
+  /* box-sizing で padding/border をセル幅の内側に収める（古い WebKit のはみ出し対策） */
+  * { -webkit-box-sizing: border-box; box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #10141a; color: #e8ecf1;
     font-family: "Droid Sans Fallback", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
     -webkit-user-select: none; user-select: none; overflow: hidden; }
-  /* 画面全体を table で埋める（古い WebKit でも確実に 100% になる） */
-  #grid { width: 100%; height: 100%; border-collapse: separate; border-spacing: 0.5em;
+  /* 画面全体を table で埋める。border-spacing は使わず、セルの border(背景色)を隙間にする＝はみ出さない */
+  #grid { width: 100%; height: 100%; border-collapse: separate; border-spacing: 0;
     table-layout: fixed; }
-  .card { background: #1b2230; border-radius: 0.7em; }
-  .clockcell { height: 42%; text-align: center; vertical-align: middle; }
-  .halfcell { vertical-align: top; width: 50%; padding: 1em 1.2em; }
+  .card { background: #1b2230; border: 0.4em solid #10141a; border-radius: 0.7em; }
+  .clockcell { height: 42%; text-align: center; vertical-align: middle; padding: 0.4em; }
+  .halfcell { vertical-align: top; width: 50%; padding: 0.9em 1.1em; }
   #time { font-size: 5.6em; font-weight: 200; line-height: 1; letter-spacing: 0.01em; }
   #sec { font-size: 2em; color: #7d8aa0; }
   #date { font-size: 1.7em; color: #aab6c8; margin-top: 0.4em; }
@@ -146,21 +148,66 @@ function wmo(code) {
   return "雷雨";
 }
 
-function renderWeather(j) {
-  var cw = j.current_weather;
-  $("wnow").innerHTML = wmo(cw.weathercode) + " " + Math.round(cw.temperature) + "°";
-  $("wdesc").innerHTML = "風 " + Math.round(cw.windspeed) + " km/h";
+// wttr.in の WWO 天気コード → 日本語
+function wwo(code) {
+  code = +code;
+  if (code === 113) return "快晴";
+  if (code === 116) return "晴れ";
+  if (code === 119 || code === 122) return "くもり";
+  if (code === 143 || code === 248 || code === 260) return "霧";
+  if (code === 200 || code >= 386) return "雷雨";
+  if ([179, 182, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371].indexOf(code) >= 0) return "雪";
+  if ([185, 281, 284, 311, 314, 317, 320, 350, 362, 365, 374, 377].indexOf(code) >= 0) return "みぞれ";
+  if ([176, 353, 356, 359].indexOf(code) >= 0) return "にわか雨";
+  return "雨";
+}
+
+function weatherRows(labels, maxs, mins) {
   var r1 = "", r2 = "", r3 = "";
-  for (var i = 0; i < j.daily.time.length; i++) {
-    var p = j.daily.time[i].split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
-    r1 += '<td class="lbl">' + (i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")") + "</td>";
-    r2 += '<td class="lbl">' + wmo(j.daily.weathercode[i]) + "</td>";
-    r3 += '<td class="t"><span class="hi">' + Math.round(j.daily.temperature_2m_max[i]) + '</span> / <span class="lo">' +
-      Math.round(j.daily.temperature_2m_min[i]) + "</span></td>";
+  for (var i = 0; i < labels.length; i++) {
+    r1 += '<td class="lbl">' + labels[i][0] + "</td>";
+    r2 += '<td class="lbl">' + labels[i][1] + "</td>";
+    r3 += '<td class="t"><span class="hi">' + maxs[i] + '</span> / <span class="lo">' + mins[i] + "</span></td>";
   }
   $("wdays").innerHTML = "<tr>" + r1 + "</tr><tr>" + r2 + "</tr><tr>" + r3 + "</tr>";
   var t = new Date();
   $("wupdated").innerHTML = "更新 " + t.getHours() + ":" + pad(t.getMinutes());
+}
+
+// Open-Meteo 形式（ブラウザ/qemu フォールバック用）
+function renderOpenMeteo(j) {
+  var cw = j.current_weather;
+  $("wnow").innerHTML = wmo(cw.weathercode) + " " + Math.round(cw.temperature) + "°";
+  $("wdesc").innerHTML = "風 " + Math.round(cw.windspeed) + " km/h";
+  var labels = [], maxs = [], mins = [];
+  for (var i = 0; i < j.daily.time.length; i++) {
+    var p = j.daily.time[i].split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
+    labels.push([i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")", wmo(j.daily.weathercode[i])]);
+    maxs.push(Math.round(j.daily.temperature_2m_max[i]));
+    mins.push(Math.round(j.daily.temperature_2m_min[i]));
+  }
+  weatherRows(labels, maxs, mins);
+}
+
+// wttr.in 形式（アプリの平文HTTP取得用）
+function renderWttr(j) {
+  var cc = j.current_condition[0];
+  $("wnow").innerHTML = wwo(cc.weatherCode) + " " + Math.round(+cc.temp_C) + "°";
+  $("wdesc").innerHTML = "風 " + Math.round(+cc.windspeedKmph) + " km/h";
+  var labels = [], maxs = [], mins = [], wk = j.weather;
+  for (var i = 0; i < wk.length; i++) {
+    var p = wk[i].date.split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
+    var code = (wk[i].hourly && wk[i].hourly.length) ? wk[i].hourly[Math.floor(wk[i].hourly.length / 2)].weatherCode : cc.weatherCode;
+    labels.push([i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")", wwo(code)]);
+    maxs.push(Math.round(+wk[i].maxtempC));
+    mins.push(Math.round(+wk[i].mintempC));
+  }
+  weatherRows(labels, maxs, mins);
+}
+
+function renderWeather(j) {
+  if (j && j.current_condition) renderWttr(j);
+  else renderOpenMeteo(j);
 }
 
 // アプリ(Java)側が取得できたとき呼ばれる
@@ -168,8 +215,9 @@ window.__onWeather = function (enc) {
   try { renderWeather(JSON.parse(decodeURIComponent(enc))); }
   catch (e) { $("wdesc").innerHTML = "天気データの読み込みに失敗しました"; }
 };
-window.__onWeatherError = function (code) {
-  $("wdesc").innerHTML = "天気を取得できません（通信エラー " + code + "）";
+window.__onWeatherError = function (code, reason) {
+  var r = reason ? ("通信エラー: " + reason) : ("通信エラー " + code);
+  $("wdesc").innerHTML = "天気を取得できません（" + r + "）";
 };
 
 // ブラウザ/qemu 用フォールバック（アプリ内では使わない）
