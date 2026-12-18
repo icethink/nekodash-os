@@ -6,8 +6,8 @@ android {
         applicationId 'jp.dashboard.kiosk'
         minSdk 16          // SO-03E は Android 4.1.2 (API 16)
         targetSdk 22       // 古い端末向け：実行時パーミッション等の新挙動を避ける
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
     }
     // ダッシュボード本体（../../dashboard/index.html）をそのまま assets に入れる
     sourceSets { main { assets.srcDirs = ['../../dashboard'] } }

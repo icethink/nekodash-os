@@ -11,20 +11,18 @@
   重要: Android 4.1 の WebView は古いので以下を使わない
     - vw/vh/vmin 単位（未対応）→ JS でルート font-size を決めて em で組む
     - flexbox の flex-wrap / flex-basis（未対応）→ <table> レイアウト
-    - 絵文字（4.1 に絵文字フォントが無い）→ 日本語テキストのみ
-  天気: アプリ(Java)側が取得して window.__onWeather に渡す。
-        アプリ外(ブラウザ/qemu)では XHR に自動フォールバック。
-        オフラインでも時計とカレンダーは動く。
+    - 絵文字（4.1 に絵文字フォントが無い）→ テキスト/記号のみ
+  Now Playing: Last.fm の user.getRecentTracks を使い、別端末で再生中の曲を表示する。
+    取得と画像(アルバムアート)の取得はアプリ(Java)側が行い window.__onNowPlaying に渡す。
+    アプリ外(ブラウザ/qemu)では XHR に自動フォールバック。
+  設定は下の CONFIG。lastfmUser / lastfmApiKey を入れると動く。
 -->
 <style>
-  /* box-sizing で padding/border をセル幅の内側に収める（古い WebKit のはみ出し対策） */
   * { -webkit-box-sizing: border-box; box-sizing: border-box; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #10141a; color: #e8ecf1;
     font-family: "Droid Sans Fallback", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
     -webkit-user-select: none; user-select: none; overflow: hidden; }
-  /* 画面全体を table で埋める。border-spacing は使わず、セルの border(背景色)を隙間にする＝はみ出さない */
-  #grid { width: 100%; height: 100%; border-collapse: separate; border-spacing: 0;
-    table-layout: fixed; }
+  #grid { width: 100%; height: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
   .card { background: #1b2230; border: 0.4em solid #10141a; border-radius: 0.7em; }
   .clockcell { height: 42%; text-align: center; vertical-align: middle; padding: 0.4em; }
   .halfcell { vertical-align: top; width: 50%; padding: 0.9em 1.1em; }
@@ -32,13 +30,15 @@
   #sec { font-size: 2em; color: #7d8aa0; }
   #date { font-size: 1.7em; color: #aab6c8; margin-top: 0.4em; }
   h2 { margin: 0 0 0.6em; font-size: 1.1em; font-weight: normal; color: #7d8aa0; letter-spacing: 0.08em; }
-  #wnow { font-size: 3.4em; font-weight: 200; line-height: 1.1; }
-  #wdesc { font-size: 1.25em; color: #aab6c8; margin: 0.2em 0 0.8em; }
-  table.days { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 0.4em; }
-  .days td { text-align: center; font-size: 0.95em; padding: 0.3em 0; }
-  .days .lbl { color: #c7d2e2; }
-  .days .t { font-size: 1.1em; }
-  .hi { color: #ff9a7a; } .lo { color: #7ab8ff; }
+  /* Now Playing */
+  .npcell { text-align: center; vertical-align: middle; }
+  #npart { height: 5.3em; width: auto; max-width: 80%; border-radius: 0.4em; display: none;
+    margin: 0.1em auto 0.5em; }
+  #nptrack { font-size: 1.7em; font-weight: 300; line-height: 1.2; }
+  #npartist { font-size: 1.25em; color: #aab6c8; margin-top: 0.2em; }
+  #npstate { font-size: 1.05em; color: #5c6880; margin-top: 0.5em; }
+  #npstate.on { color: #7ad08a; }
+  /* カレンダー */
   table.cal { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .cal th { font-size: 1em; color: #7d8aa0; font-weight: normal; padding-bottom: 0.4em; }
   .cal td { text-align: center; font-size: 1.05em; padding: 0.2em 0; }
@@ -46,7 +46,6 @@
   .cal .today span { background: #e8ecf1; color: #10141a; border-radius: 50%;
     display: inline-block; width: 1.7em; line-height: 1.7em; }
   .cal .other { color: #3a4458; }
-  .muted { color: #5c6880; font-size: 0.95em; margin-top: 0.6em; }
 </style>
 </head>
 <body>
@@ -58,12 +57,12 @@
     </td>
   </tr>
   <tr>
-    <td class="card halfcell">
-      <h2 id="wtitle">天気</h2>
-      <div id="wnow">--</div>
-      <div id="wdesc">読み込み中…</div>
-      <table class="days"><tbody id="wdays"></tbody></table>
-      <div class="muted" id="wupdated"></div>
+    <td class="card halfcell npcell">
+      <h2>YouTube Music</h2>
+      <img id="npart" alt="">
+      <div id="nptrack">読み込み中…</div>
+      <div id="npartist"></div>
+      <div id="npstate"></div>
     </td>
     <td class="card halfcell">
       <h2 id="caltitle">カレンダー</h2>
@@ -76,17 +75,17 @@
 </table>
 <script>
 var CONFIG = {
-  placeName: "東京",
-  latitude: 35.6895,
-  longitude: 139.6917,
-  weatherRefreshMinutes: 30,
-  dimFrom: 23,   // 夜間に画面を暗く（不要なら -1）
+  lastfmUser: "",        // ← Last.fm のユーザー名
+  lastfmApiKey: "",      // ← Last.fm API キー
+  nowPlayingRefreshSec: 20,
+  dimFrom: 23,           // 夜間に画面を暗く（不要なら -1）
   dimTo: 6
 };
 
 var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
 function pad(n) { return (n < 10 ? "0" : "") + n; }
 function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 
 // ---- 画面サイズに合わせてルート font-size を決める（vmin 代わり） ----
 function fitFont() {
@@ -134,123 +133,97 @@ function drawCalendar() {
   $("calbody").innerHTML = html;
 }
 
-// ---- 天気（Open-Meteo / WMO weather code を日本語ラベルに） ----
-function wmo(code) {
-  if (code === 0) return "快晴";
-  if (code <= 2) return "晴れ";
-  if (code === 3) return "くもり";
-  if (code <= 48) return "霧";
-  if (code <= 57) return "霧雨";
-  if (code <= 67) return "雨";
-  if (code <= 77) return "雪";
-  if (code <= 82) return "にわか雨";
-  if (code <= 86) return "にわか雪";
-  return "雷雨";
-}
-
-// wttr.in の WWO 天気コード → 日本語
-function wwo(code) {
-  code = +code;
-  if (code === 113) return "快晴";
-  if (code === 116) return "晴れ";
-  if (code === 119 || code === 122) return "くもり";
-  if (code === 143 || code === 248 || code === 260) return "霧";
-  if (code === 200 || code >= 386) return "雷雨";
-  if ([179, 182, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371].indexOf(code) >= 0) return "雪";
-  if ([185, 281, 284, 311, 314, 317, 320, 350, 362, 365, 374, 377].indexOf(code) >= 0) return "みぞれ";
-  if ([176, 353, 356, 359].indexOf(code) >= 0) return "にわか雨";
-  return "雨";
-}
-
-function weatherRows(labels, maxs, mins) {
-  var r1 = "", r2 = "", r3 = "";
-  for (var i = 0; i < labels.length; i++) {
-    r1 += '<td class="lbl">' + labels[i][0] + "</td>";
-    r2 += '<td class="lbl">' + labels[i][1] + "</td>";
-    r3 += '<td class="t"><span class="hi">' + maxs[i] + '</span> / <span class="lo">' + mins[i] + "</span></td>";
+// ---- Now Playing（Last.fm） ----
+function renderNP(j) {
+  var art = $("npart");
+  if (!j || !j.title) {
+    art.style.display = "none";
+    $("nptrack").innerHTML = "再生情報なし";
+    $("npartist").innerHTML = "";
+    $("npstate").className = "";
+    $("npstate").innerHTML = "何か再生するとここに出るにゃ";
+    return;
   }
-  $("wdays").innerHTML = "<tr>" + r1 + "</tr><tr>" + r2 + "</tr><tr>" + r3 + "</tr>";
-  var t = new Date();
-  $("wupdated").innerHTML = "更新 " + t.getHours() + ":" + pad(t.getMinutes());
-}
-
-// Open-Meteo 形式（ブラウザ/qemu フォールバック用）
-function renderOpenMeteo(j) {
-  var cw = j.current_weather;
-  $("wnow").innerHTML = wmo(cw.weathercode) + " " + Math.round(cw.temperature) + "°";
-  $("wdesc").innerHTML = "風 " + Math.round(cw.windspeed) + " km/h";
-  var labels = [], maxs = [], mins = [];
-  for (var i = 0; i < j.daily.time.length; i++) {
-    var p = j.daily.time[i].split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
-    labels.push([i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")", wmo(j.daily.weathercode[i])]);
-    maxs.push(Math.round(j.daily.temperature_2m_max[i]));
-    mins.push(Math.round(j.daily.temperature_2m_min[i]));
+  if (j.art) {
+    art.onerror = function () { art.style.display = "none"; };
+    art.src = j.art;
+    art.style.display = "block";
+  } else {
+    art.style.display = "none";
   }
-  weatherRows(labels, maxs, mins);
-}
-
-// wttr.in 形式（アプリの平文HTTP取得用）
-function renderWttr(j) {
-  var cc = j.current_condition[0];
-  $("wnow").innerHTML = wwo(cc.weatherCode) + " " + Math.round(+cc.temp_C) + "°";
-  $("wdesc").innerHTML = "風 " + Math.round(+cc.windspeedKmph) + " km/h";
-  var labels = [], maxs = [], mins = [], wk = j.weather;
-  for (var i = 0; i < wk.length; i++) {
-    var p = wk[i].date.split("-"), dd = new Date(+p[0], +p[1] - 1, +p[2]);
-    var code = (wk[i].hourly && wk[i].hourly.length) ? wk[i].hourly[Math.floor(wk[i].hourly.length / 2)].weatherCode : cc.weatherCode;
-    labels.push([i === 0 ? "今日" : (dd.getMonth() + 1) + "/" + dd.getDate() + "(" + WEEK[dd.getDay()] + ")", wwo(code)]);
-    maxs.push(Math.round(+wk[i].maxtempC));
-    mins.push(Math.round(+wk[i].mintempC));
+  $("nptrack").innerHTML = esc(j.title);
+  $("npartist").innerHTML = esc(j.artist || "");
+  if (j.playing) {
+    $("npstate").className = "on";
+    $("npstate").innerHTML = "▶ 再生中";
+  } else {
+    $("npstate").className = "";
+    $("npstate").innerHTML = "最近再生" + (j.album ? "・" + esc(j.album) : "");
   }
-  weatherRows(labels, maxs, mins);
 }
 
-function renderWeather(j) {
-  if (j && j.current_condition) renderWttr(j);
-  else renderOpenMeteo(j);
-}
-
-// アプリ(Java)側が取得できたとき呼ばれる
-window.__onWeather = function (enc) {
-  try { renderWeather(JSON.parse(decodeURIComponent(enc))); }
-  catch (e) { $("wdesc").innerHTML = "天気データの読み込みに失敗しました"; }
+// アプリ(Java)側から
+window.__onNowPlaying = function (enc) {
+  try { renderNP(JSON.parse(decodeURIComponent(enc))); }
+  catch (e) { $("nptrack").innerHTML = "表示に失敗しました"; }
 };
-window.__onWeatherError = function (code, reason) {
-  var r = reason ? ("通信エラー: " + reason) : ("通信エラー " + code);
-  $("wdesc").innerHTML = "天気を取得できません（" + r + "）";
+window.__onNowPlayingError = function (reason) {
+  $("nptrack").innerHTML = "取得できません";
+  $("npartist").innerHTML = "";
+  $("npstate").className = "";
+  $("npstate").innerHTML = reason ? "（" + reason + "）" : "";
 };
 
 // ブラウザ/qemu 用フォールバック（アプリ内では使わない）
-function xhrWeather() {
-  var url = "https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.latitude +
-    "&longitude=" + CONFIG.longitude +
-    "&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5";
+function xhrNowPlaying() {
+  var url = "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=" +
+    encodeURIComponent(CONFIG.lastfmUser) + "&api_key=" + encodeURIComponent(CONFIG.lastfmApiKey) +
+    "&format=json&limit=1";
   var xhr = new XMLHttpRequest();
   xhr.open("GET", url, true);
   xhr.timeout = 15000;
   xhr.onreadystatechange = function () {
     if (xhr.readyState !== 4) return;
-    if (xhr.status !== 200) { $("wdesc").innerHTML = "天気を取得できません（オフライン？）"; return; }
-    try { renderWeather(JSON.parse(xhr.responseText)); }
-    catch (e) { $("wdesc").innerHTML = "天気データの読み込みに失敗しました"; }
+    if (xhr.status !== 200) { window.__onNowPlayingError("HTTP " + xhr.status); return; }
+    try {
+      var r = JSON.parse(xhr.responseText);
+      if (r.error) { window.__onNowPlayingError(r.message || "error"); return; }
+      var arr = r.recenttracks && r.recenttracks.track;
+      var t = arr && arr.length ? arr[0] : arr;
+      if (!t) { renderNP({}); return; }
+      var img = "", im = t.image || [];
+      for (var i = im.length - 1; i >= 0; i--) { if (im[i]["#text"]) { img = im[i]["#text"]; break; } }
+      renderNP({
+        playing: !!(t["@attr"] && t["@attr"].nowplaying === "true"),
+        title: t.name, artist: t.artist && (t.artist["#text"] || t.artist.name),
+        album: t.album && t.album["#text"], art: img
+      });
+    } catch (e) { window.__onNowPlayingError("parse"); }
   };
   xhr.send();
 }
 
-function loadWeather() {
-  $("wtitle").innerHTML = "天気・" + CONFIG.placeName;
-  if (window.AndroidNative && window.AndroidNative.loadWeather) {
-    try { window.AndroidNative.loadWeather(String(CONFIG.latitude), String(CONFIG.longitude)); return; }
-    catch (e) { /* 失敗したら XHR へ */ }
+function loadNowPlaying() {
+  if (!CONFIG.lastfmUser || !CONFIG.lastfmApiKey) {
+    $("npart").style.display = "none";
+    $("nptrack").innerHTML = "設定待ち";
+    $("npartist").innerHTML = "";
+    $("npstate").className = "";
+    $("npstate").innerHTML = "Last.fm のユーザー名とAPIキーを設定してにゃ";
+    return;
   }
-  xhrWeather();
+  if (window.AndroidNative && window.AndroidNative.loadNowPlaying) {
+    try { window.AndroidNative.loadNowPlaying(CONFIG.lastfmUser, CONFIG.lastfmApiKey); return; }
+    catch (e) { /* XHR へ */ }
+  }
+  xhrNowPlaying();
 }
 
 fitFont();
-tick(); drawCalendar(); loadWeather();
+tick(); drawCalendar(); loadNowPlaying();
 if (window.addEventListener) window.addEventListener("resize", fitFont, false);
 setInterval(tick, 1000);
-setInterval(loadWeather, CONFIG.weatherRefreshMinutes * 60000);
+setInterval(loadNowPlaying, CONFIG.nowPlayingRefreshSec * 1000);
 // 長時間つけっぱなし対策：1日1回リロード
 setTimeout(function () { location.reload(); }, 24 * 3600 * 1000);
 </script>
